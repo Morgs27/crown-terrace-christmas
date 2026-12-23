@@ -5,14 +5,15 @@
 
   // ---- Page content from links.js ----
   $('#words').append(...gift.message.map((t) => Object.assign(document.createElement('p'), { textContent: t.replace('One-Eighty', 'One-\u2060Eighty') })));
-  const setLink = (el, url) => {
+  const setLink = (el, url, closed) => {
     if (url) return void (el.href = url);
     el.removeAttribute('href');
     el.setAttribute('aria-disabled', 'true');
-    el.textContent = 'Not open just yet';
+    el.textContent = closed;
   };
-  setLink($('#website'), gift.website);
-  setLink($('#app'), gift.app);
+  setLink($('#website'), gift.website, 'Not open just yet');
+  setLink($('#app'), gift.app, 'Coming soon');
+  if (!gift.app) $('#blurb').textContent = 'Both bars in your pocket. It’s next on the list.';
   $('#expo').hidden = !(gift.app && gift.appNeedsExpoGo);
   if (/android/i.test(navigator.userAgent))
     $('#store').href = 'https://play.google.com/store/apps/details?id=host.exp.exponent';
