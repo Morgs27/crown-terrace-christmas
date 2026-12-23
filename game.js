@@ -4,8 +4,7 @@
   const gift = window.GIFT;
 
   // ---- Page content from links.js ----
-  $('#words').append(...gift.message.map((t) => Object.assign(document.createElement('p'), { textContent: t })));
-  $('#from').textContent = gift.from;
+  $('#words').append(...gift.message.map((t) => Object.assign(document.createElement('p'), { textContent: t.replace('One-Eighty', 'One-\u2060Eighty') })));
   const setLink = (el, url) => {
     if (url) return void (el.href = url);
     el.removeAttribute('href');
@@ -24,15 +23,24 @@
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const COL = ['#f6f2e6', '#f7b917', '#1c4fc4', '#e0241f', '#6b2fa0', '#f2731c', '#0f9a52', '#8f1d2c', '#17181b'];
   const RACK = [[1], [9, 2], [10, 8, 3], [11, 7, 14, 4], [5, 13, 15, 6, 12]];
-  // One note per ball: the fifteen notes that open the chorus of Jingle Bells.
-  const TUNE = [
-    [659, 1], [659, 1], [659, 2], [659, 1], [659, 1], [659, 2], [659, 1], [784, 1],
-    [523, 1.5], [587, 0.5], [659, 4], [698, 1], [698, 1], [698, 1.5], [698, 0.5],
-  ];
-  const BEAT = 0.2;
+  // Jingle Bells, whole: [semitones above C, beats]. Each of the first fifteen notes lights a ball.
+  const HALF = [[4, 1], [4, 1], [4, 2], [4, 1], [4, 1], [4, 2], [4, 1], [7, 1], [0, 1.5], [2, 0.5], [4, 4],
+    [5, 1], [5, 1], [5, 1.5], [5, 0.5], [5, 1], [4, 1], [4, 1], [4, 0.5], [4, 0.5]];
+  const CHORUS = [...HALF, [4, 1], [2, 1], [2, 1], [4, 1], [2, 2], [7, 2],
+    ...HALF, [7, 1], [7, 1], [5, 1], [2, 1], [0, 4]];
+  const VERSE = [[-5, 1], [4, 1], [2, 1], [0, 1], [-5, 3], [-5, 0.5], [-5, 0.5], [-5, 1], [4, 1], [2, 1], [0, 1], [-3, 4],
+    [-3, 1], [5, 1], [4, 1], [2, 1], [-1, 4], [7, 1], [7, 1], [5, 1], [2, 1], [4, 4],
+    [-5, 1], [4, 1], [2, 1], [0, 1], [-5, 4], [-5, 1], [4, 1], [2, 1], [0, 1], [-3, 3], [-3, 1],
+    [-3, 1], [5, 1], [4, 1], [2, 1], [7, 1], [7, 1], [7, 1], [7, 1], [9, 1], [7, 1], [5, 1], [2, 1], [0, 2], [7, 2]];
+  const SONG = [...CHORUS, ...VERSE, ...CHORUS];
+  // One chord a bar: root (semitones above C) and quality.
+  const C = [0, 4, 7], F = [5, 9, 12], G = [7, 11, 14], D7 = [2, 6, 9];
+  const BARS = [[C, C, C, C, F, C, D7, G, C, C, C, C, F, C, G, C], [C, C, C, F, F, G, G, C, C, C, C, F, F, G, G, C]];
+  const CHORDS = [...BARS[0], ...BARS[1], ...BARS[0]];
+  const BEAT = 0.27;
 
   let W, H, D, r, rail, state = 'aim', since = 0, table, balls, cue, sprites, shade, glow, pockets;
-  let drag = null, frameA = 1, tableA = 1, touched = false, opened = false;
+  let hungAt = 0, played = 0, taps = 0, drag = null, frameA = 1, tableA = 1, touched = false, opened = false;
 
   const layer = (w, h, draw) => {
     const c = document.createElement('canvas');
@@ -162,18 +170,18 @@
     return { x, y: y0 + sag * 4 * t * (1 - t) + q, q, y0, sag, max: y0 + sag + q * 2.4 };
   }
 
-  // ---- Sound: a click for every collision, a bell for every light ----
-  let audio, muted = false, lastClick = 0;
+  // ---- Sound: a click for every collision, then a music box plays the whole song ----
+  let audio, lastClick = 0, songStart = 0, times = [];
   const wake = () => {
     audio ??= new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.state === 'suspended') audio.resume();
+    if (audio.state !== 'running') audio.resume();
   };
-  function tone(freq, vol, len, type = 'sine') {
-    if (!audio || muted) return;
-    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  function tone(freq, vol, len, type = 'sine', at = audio?.currentTime) {
+    if (!audio) return;
+    const o = audio.createOscillator(), g = audio.createGain();
     o.type = type; o.frequency.value = freq;
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len);
+    g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    o.connect(g).connect(audio.destination); o.start(at); o.stop(at + len);
   }
   const click = (v) => {
     const now = performance.now();
@@ -181,7 +189,42 @@
     lastClick = now;
     tone(1900 + Math.random() * 500, Math.min(0.22, v / 5000), 0.045, 'triangle');
   };
-  const bell = (i) => { const f = TUNE[i][0] * 2; tone(f, 0.14, 1.1); tone(f * 2.76, 0.035, 0.5); tone(f * 5.4, 0.012, 0.22); };
+  const pitch = (semi) => 783.99 * 2 ** (semi / 12); // G major, music-box register
+  const bell = (semi, at, vol = 0.15) => { const f = pitch(semi); tone(f, vol, 1.3, 'sine', at); tone(f * 2.76, vol * 0.22, 0.5, 'sine', at); tone(f * 5.4, vol * 0.08, 0.2, 'sine', at); };
+  let shaker;
+  function sleigh(at, vol) {
+    if (!shaker) {
+      shaker = audio.createBuffer(1, audio.sampleRate * 0.09, audio.sampleRate);
+      const d = shaker.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3;
+    }
+    const n = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+    n.buffer = shaker; f.type = 'highpass'; f.frequency.value = 6500; g.gain.value = vol;
+    n.connect(f).connect(g).connect(audio.destination); n.start(at);
+  }
+  // Written a bar ahead of the clock, so it stays in time however busy the phone is.
+  let queue = [];
+  function writeSong(lead) {
+    let b = 0;
+    times = SONG.map(([, len]) => { const t = lead + b * BEAT; b += len; return t; });
+    queue = SONG.map(([semi], i) => ({ t: times[i], play: (at) => bell(semi, at) }));
+    CHORDS.forEach((chord, bar) => {
+      const at = (beat) => lead + (bar * 4 + beat) * BEAT;
+      queue.push({ t: at(0), play: (x) => tone(pitch(chord[0] - 24), 0.1, 0.9, 'triangle', x) });
+      queue.push({ t: at(2), play: (x) => tone(pitch(chord[2] - 24), 0.07, 0.7, 'triangle', x) });
+      for (const beat of [1, 3]) queue.push({ t: at(beat), play: (x) => chord.forEach((n) => tone(pitch(n - 12), 0.028, 0.45, 'sine', x)) });
+      if (bar > 3) for (const beat of [0, 1, 2, 3]) queue.push({ t: at(beat), play: (x) => sleigh(x, beat % 2 ? 0.1 : 0.06) });
+    });
+    queue.sort((p, q) => p.t - q.t);
+  }
+  setInterval(() => {
+    if (!audio || !queue.length || document.hidden) return;
+    while (queue.length && queue[0].t < audio.currentTime - songStart + 0.6) {
+      const n = queue.shift(), at = songStart + n.t;
+      if (at > audio.currentTime - 0.05) n.play(Math.max(at, audio.currentTime));
+    }
+  }, 100);
+  document.addEventListener('visibilitychange', () => { if (audio) document.hidden ? audio.suspend() : audio.resume(); });
 
   // ---- Play ----
   function shoot(angle, power) {
@@ -191,7 +234,7 @@
     cue.vx = Math.sin(angle) * v; cue.vy = -Math.cos(angle) * v;
     tone(240, 0.25, 0.09, 'triangle');
     navigator.vibrate?.(20);
-    document.body.classList.add('shot');
+    document.body.classList.add('shot'); stage.removeAttribute('role'); stage.removeAttribute('tabindex');
   }
 
   function step(dt) {
@@ -221,13 +264,13 @@
   }
 
   function hangUp() {
-    state = 'hang'; since = 0;
-    let t = 0.5;
-    balls.sort((a, b) => a.n - b.n).forEach((b, i) => {
-      Object.assign(b, { x0: b.x, y0: b.y, s0: b.s, a0: b.a % (2 * Math.PI), land: t, lit: false });
-      t += TUNE[i][1] * BEAT;
-    });
-    table.end = t;
+    state = 'hang'; since = 0; hungAt = performance.now();
+    writeSong(0.7);
+    if (audio) songStart = audio.currentTime;
+    balls.sort((a, b) => a.n - b.n).forEach((b, i) =>
+      Object.assign(b, { x0: b.x, y0: b.y, s0: b.s, a0: b.a % (2 * Math.PI), land: times[i], lit: false }));
+    table.end = times[14] + 0.5;
+    played = 15;
   }
 
   function open(focus) {
@@ -237,12 +280,12 @@
     if (focus) $('#message').focus({ preventScroll: true });
   }
 
-  function straightToMessage(focus) {
-    if (state === 'aim' || state === 'break') hangUp();
+  function straightToMessage() {
+    hangUp(); queue = [];
     balls.forEach((b) => { b.land = 0; b.lit = true; });
-    since = 1; tableA = 0; frameA = 0; cue.s = 0; state = 'done';
-    document.body.classList.add('shot'); open(focus);
-    if (still) requestAnimationFrame(draw);
+    tableA = 0; frameA = 0; cue.s = 0; state = 'done';
+    document.body.classList.add('shot'); open(false);
+    requestAnimationFrame(draw);
   }
 
   // ---- Draw ----
@@ -320,7 +363,7 @@
     requestAnimationFrame(tick);
     const dt = Math.min(0.033, (now - last) / 1000 || 0); last = now;
     if (state === 'done' && scrollY > H) return;
-    since += dt;
+    since = state === 'hang' || state === 'done' ? (now - hungAt) / 1000 : since + dt;
     if (state !== 'aim' || drag) frameA = Math.max(0, frameA - dt * 3.2);
     else frameA = Math.min(1, frameA + dt * 4);
     if (state === 'break') {
@@ -329,10 +372,11 @@
       if (since > 3 || (since > 1 && !moving)) hangUp();
     } else if (state === 'hang') {
       tableA = Math.max(0, tableA - dt * 0.8); cue.s = Math.max(0, cue.s - dt * 3);
-      balls.forEach((b, i) => { if (!b.lit && since >= b.land) { b.lit = true; b.pop = 1; bell(i); } });
-      if (since > 1.6) open(true);
-      if (since > table.end + 0.4 && tableA === 0) state = 'done';
+      balls.forEach((b, i) => { if (!b.lit && since >= b.land) { b.lit = true; b.pop = 1; } });
+      if (since > table.end) { open(true); state = 'done'; }
     }
+    // the lights keep time with the rest of the song
+    if (state === 'done') while (played < times.length && since >= times[played]) balls[played++ % 15].pop = 1;
     draw(now);
   }
 
@@ -345,36 +389,26 @@
     drag.p = Math.min(1, Math.max(0, dy) / (H * 0.17)); drag.far = dy;
   };
   stage.addEventListener('pointerdown', (e) => {
-    if (state !== 'aim' || e.target.closest('button')) return;
+    if (state !== 'aim' || e.button) return;
     wake(); touched = true; drag = { x: e.clientX, y: e.clientY, a: 0, p: 0, far: 0 };
     stage.setPointerCapture(e.pointerId);
   });
   stage.addEventListener('pointermove', (e) => drag && aim(e));
-  stage.addEventListener('pointerup', () => { if (!drag) return; if (drag.far > 18) shoot(drag.a, drag.p); else { drag = null; touched = false; } });
+  stage.addEventListener('pointerup', () => { if (!drag) return; if (drag.far > 18) return shoot(drag.a, drag.p); drag = null; touched = false; if (++taps > 2) shoot(0, 0.7); });
   stage.addEventListener('pointercancel', () => { drag = null; });
-  $('#break').onclick = () => shoot((Math.random() - 0.5) * 0.16, 0.85);
-  $('#skip').onclick = () => straightToMessage(true);
-  $('#sound').onclick = (e) => {
-    muted = !muted; e.currentTarget.setAttribute('aria-pressed', String(!muted));
-    e.currentTarget.textContent = muted ? 'Sound off' : 'Sound on';
-  };
+  stage.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); shoot(0.05, 0.85); }
+  });
   canvas.addEventListener('pointerdown', (e) => {
     if (state !== 'done') return;
     const i = balls.findIndex((b, k) => Math.hypot(b.hx - e.clientX, b.hy - e.clientY - scrollY) < hang(k).q * 1.5);
-    if (i >= 0) { wake(); balls[i].pop = 1; bell(i); if (still) draw(); }
+    if (i >= 0) { wake(); balls[i].pop = 1; bell(SONG[i][0]); if (still) draw(); }
   });
-  $('#again').onclick = () => {
-    scrollTo({ top: 0, behavior: 'instant' }); document.body.classList.remove('open', 'shot');
-    opened = false; state = 'aim'; tableA = 1; frameA = 1; touched = false; since = 0; setRack();
-    $('#break').focus({ preventScroll: true });
-  };
-  $('#again').hidden = still;
-
   let lastW = 0;
   addEventListener('resize', () => { // ignore the address bar sliding away
     if (innerWidth === lastW && state !== 'aim') return;
     lastW = innerWidth; layout(); if (still) draw();
   });
-  const start = () => { lastW = innerWidth; layout(); if (still) straightToMessage(false); else requestAnimationFrame(tick); };
+  const start = () => { lastW = innerWidth; layout(); if (still) straightToMessage(); else requestAnimationFrame(tick); };
   document.fonts.load('700 20px Archivo').then(start, start);
 })();

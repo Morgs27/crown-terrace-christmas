@@ -10,8 +10,5 @@ window.GIFT = {
   // Each line is one paragraph.
   message: [
     'Your present this year is a new website for Legends and Bar One-Eighty, and an app to go with it.',
-    'Nobody else has seen them yet. Have a proper play with both, then tell me what you love and what you’d change.',
-    'When you’re happy, hand me the ticket from the bottom of your print and I’ll put them live.',
   ],
-  from: 'Morgan',
 };
