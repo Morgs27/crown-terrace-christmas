@@ -40,7 +40,8 @@
   const CHORDS = [...BARS[0], ...BARS[1], ...BARS[0]];
   const BEAT = 0.27;
 
-  let W, H, D, r, rail, state = 'aim', since = 0, table, balls, cue, sprites, shade, glow, pockets;
+  const early = () => state === 'wrapped' || state === 'opening' || state === 'aim';
+  let W, H, D, r, rail, wrap, state = 'wrapped', since = 0, table, balls, cue, sprites, shade, glow, pockets;
   let hungAt = 0, played = 0, taps = 0, drag = null, frameA = 1, tableA = 1, touched = false, opened = false;
 
   const layer = (w, h, draw) => {
@@ -80,18 +81,64 @@
       g.fillStyle = '#b98427'; circle(g, p.x, p.y, r * 1.32); g.fill();
       g.fillStyle = '#080605'; circle(g, p.x, p.y, r * 1.14); g.fill();
     }
-    // star
-    const x = W / 2, sy = table.star, R = r * 1.55;
-    const halo = g.createRadialGradient(x, sy, 0, x, sy, R * 3.4);
-    halo.addColorStop(0, 'rgba(255,226,140,.6)'); halo.addColorStop(1, 'rgba(255,226,140,0)');
-    g.fillStyle = halo; g.fillRect(x - R * 4, sy - R * 4, R * 8, R * 8);
+  }
+
+  function drawStar(g, x, y, R, turn = 0, halo = 1, lift = 0) {
+    const s = R * 7 * halo;
+    g.drawImage(glow, x - s / 2, y - s / 2, s, s);
+    if (lift > 0) { // it sits on the ribbon, so it casts a shadow there
+      g.save(); g.shadowColor = `rgba(40,24,0,${0.55 * lift})`; g.shadowBlur = 14 * D; g.shadowOffsetY = 5 * D; g.fillStyle = '#c08c2c'; g.beginPath();
+      for (let i = 0; i < 10; i++) { const a = turn - Math.PI / 2 + (i * Math.PI) / 5, q = (i % 2 ? R * 0.44 : R) * 0.98; g.lineTo(x + q * Math.cos(a), y + q * Math.sin(a)); }
+      g.fill(); g.restore();
+    }
     for (let i = 0; i < 10; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI) / 5, b = a + Math.PI / 5;
+      const a = turn - Math.PI / 2 + (i * Math.PI) / 5, b = a + Math.PI / 5;
       const ra = i % 2 ? R * 0.44 : R, rb = i % 2 ? R : R * 0.44;
       g.fillStyle = i % 2 ? '#c08c2c' : '#ffe08a';
-      g.beginPath(); g.moveTo(x, sy); g.lineTo(x + ra * Math.cos(a), sy + ra * Math.sin(a));
-      g.lineTo(x + rb * Math.cos(b), sy + rb * Math.sin(b)); g.fill();
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + ra * Math.cos(a), y + ra * Math.sin(a));
+      g.lineTo(x + rb * Math.cos(b), y + rb * Math.sin(b)); g.fill();
     }
+  }
+
+  // ---- The wrapping: green paper, a gold ribbon, and the star for a bow ----
+  function drawPaper(g) {
+    const s = g.createRadialGradient(W / 2, wrap.y, 0, W / 2, wrap.y, Math.hypot(W, H) * 0.62);
+    s.addColorStop(0, '#12573b'); s.addColorStop(0.5, '#0b3d29'); s.addColorStop(1, '#06261a');
+    g.fillStyle = s; g.fillRect(0, 0, W, H);
+  }
+  function drawRibbon(g) {
+    const h = wrap.band, s = g.createLinearGradient(0, 0, W, h * 2);
+    [[0, '#b5822b'], [0.2, '#dcae4c'], [0.42, '#f7e0a0'], [0.55, '#e6bf62'], [0.8, '#c3913a'], [1, '#e0b757']].forEach(([o, c]) => s.addColorStop(o, c));
+    g.fillStyle = s; g.fillRect(0, 0, W, h);
+    g.fillStyle = 'rgba(92,56,8,.38)'; g.fillRect(0, h * 0.1, W, 1); g.fillRect(0, h * 0.9 - 1, W, 1);
+  }
+  const ease = (t, a, b) => { const x = Math.max(0, Math.min(1, (t - a) / (b - a))); return x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2; };
+  const OPENING = 1.75;
+  function drawWrapping(now) {
+    const t = state === 'opening' ? since : 0, { y, band, R } = wrap;
+    const part = ease(t, 0.4, 1.5), slip = ease(t, 0.08, 0.75), rise = ease(t, 0.5, 1.65);
+    const up = part * (y + 24), down = part * (H - y + 24);
+    if (part < 1) {
+      const shadow = (yy, dir) => {
+        const s = ctx.createLinearGradient(0, yy, 0, yy + dir * 22);
+        s.addColorStop(0, 'rgba(0,0,0,.45)'); s.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = s; ctx.fillRect(0, Math.min(yy, yy + dir * 22), W, 22);
+      };
+      if (part > 0) { shadow(y - up, 1); shadow(y + down, -1); }
+      ctx.save(); ctx.beginPath(); ctx.rect(0, -up, W, y); ctx.clip(); ctx.drawImage(wrap.paper, 0, -up, W, H); ctx.restore();
+      ctx.save(); ctx.beginPath(); ctx.rect(0, y + down, W, H - y); ctx.clip(); ctx.drawImage(wrap.paper, 0, down, W, H); ctx.restore();
+    }
+    if (slip < 1) for (const s of [-1, 1]) { // each half of the ribbon draws back to its own side
+      const x0 = s < 0 ? 0 : W / 2, off = s * slip * (W / 2 + 10), top = y - band / 2;
+      ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fillRect(x0 + off, top + 5, W / 2, band);
+      ctx.save(); ctx.beginPath(); ctx.rect(x0 + off, top, W / 2, band); ctx.clip();
+      ctx.drawImage(wrap.ribbon, off, top, W, band);
+      const sheen = ((now / 4200) % 1) * 2.4 * W - 0.7 * W, l = ctx.createLinearGradient(sheen, 0, sheen + W * 0.3, 0);
+      l.addColorStop(0, 'rgba(255,255,255,0)'); l.addColorStop(0.5, 'rgba(255,255,255,.4)'); l.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = l; ctx.fillRect(x0 + off, top, W / 2, band); ctx.restore();
+    }
+    const small = r * 1.55, breathe = 1 + 0.02 * Math.sin(now / 700) * (1 - rise);
+    drawStar(ctx, W / 2, y + (table.star - y) * rise, (R + (small - R) * rise) * breathe, rise * Math.PI * 0.4, 0.62 + 0.38 * rise, 1 - rise);
   }
 
   // The wooden triangle that holds the rack: the outline of the tree, with snow on its shoulders.
@@ -105,12 +152,6 @@
     g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = r * 0.62; g.save(); g.translate(3, 5); tri(); g.stroke(); g.restore();
     g.strokeStyle = '#8a4a22'; g.lineWidth = r * 0.6; tri(); g.stroke();
     g.strokeStyle = '#c98a4b'; g.lineWidth = r * 0.16; tri(); g.stroke();
-    // the trunk is a cube of cue chalk
-    const t = r * 1.05, ty = table.base + r * 2.05;
-    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x - t + 3, ty + 4, 2 * t, 2 * t);
-    g.fillStyle = '#c4007a'; g.fillRect(x - t, ty, 2 * t, 2 * t);
-    g.fillStyle = '#f8029a'; g.fillRect(x - t + 3, ty + 3, 2 * t - 6, 2 * t - 6);
-    g.fillStyle = '#d9017f'; circle(g, x, ty + t, t * 0.52); g.fill();
     // snow: one soft drift along each shoulder, thicker in the middle
     for (const s of [-1, 1]) {
       g.fillStyle = s < 0 ? '#fff' : '#e6eff0'; g.beginPath();
@@ -149,11 +190,13 @@
       s.addColorStop(0, 'rgba(255,224,150,.85)'); s.addColorStop(0.4, 'rgba(255,205,110,.28)'); s.addColorStop(1, 'rgba(255,200,100,0)');
       g.fillStyle = s; g.fillRect(0, 0, 100, 100);
     });
+    wrap = { y: Math.round(H * 0.45), band: Math.round(Math.max(30, r * 2.3)), R: r * 2.7 };
+    wrap.paper = layer(W, H, drawPaper); wrap.ribbon = layer(W, wrap.band, drawRibbon);
     table.art = layer(W, H, drawTable); table.frame = layer(W, H, drawFrame);
-    const d = document.documentElement.style, prompt = table.base + r * 5.2;
-    d.setProperty('--prompt', prompt + 'px');
+    const d = document.documentElement.style, prompt = table.base + r * 3.7;
+    d.setProperty('--prompt', prompt + 'px'); d.setProperty('--tap', wrap.y + wrap.R + 26 + 'px');
     table.cue = Math.max(H * 0.75, prompt + $('.prompt').offsetHeight + r * 1.7); d.setProperty('--hang', hang(0).max + 'px');
-    if (state === 'aim' || !balls) setRack();
+    if (early() || !balls) setRack();
     else if (state === 'break') hangUp();
   }
 
@@ -172,29 +215,14 @@
   }
 
   // ---- Sound: a click for every collision, then a music box plays the whole song ----
-  let audio, lastClick = 0, songStart = 0, times = [], heard = false;
-  // iPhones and iPads only allow sound after a real tap. Pulling the white back doesn't count, so they chalk the cue first.
-  const needsTap = !still && !!window.CSS?.supports('-webkit-touch-callout', 'none');
+  let audio, lastClick = 0, songStart = 0, times = [];
   const wake = () => {
     if (!audio) {
       try { navigator.audioSession.type = 'playback'; } catch {} // or an iPhone on silent plays nothing
       audio = new (window.AudioContext || window.webkitAudioContext)();
-      audio.addEventListener('statechange', firstSound);
     }
     if (audio.state !== 'running') audio.resume();
   };
-  function firstSound() {
-    if (heard || audio.state !== 'running') return;
-    heard = true;
-    $('.hear')?.setAttribute('hidden', '');
-    if (state === 'hang' || state === 'done') songStart = audio.currentTime - (performance.now() - hungAt) / 1000; // join in, in time with the lights
-    else if (state === 'aim' && needsTap) { $('.prompt p').textContent = pull; for (const t of [0, 0.13, 0.26]) sleigh(audio.currentTime + t, 0.16); }
-  }
-  const pull = $('.prompt p').textContent;
-  if (needsTap) {
-    $('.prompt p').textContent = 'Tap to chalk your cue.';
-    document.addEventListener('touchend', wake);
-  }
   function tone(freq, vol, len, type = 'sine', at = audio?.currentTime) {
     if (!audio) return;
     const o = audio.createOscillator(), g = audio.createGain();
@@ -204,7 +232,7 @@
   }
   const click = (v) => {
     const now = performance.now();
-    if (now - lastClick < 12 || audio?.state !== 'running') return;
+    if (now - lastClick < 12) return;
     lastClick = now;
     tone(1900 + Math.random() * 500, Math.min(0.22, v / 5000), 0.045, 'triangle');
   };
@@ -245,7 +273,21 @@
   }, 100);
   document.addEventListener('visibilitychange', () => { if (audio) document.hidden ? audio.suspend() : audio.resume(); });
 
+  // iPhones don't count a drag as permission to play sound, so a finger lifting after a tap asks again.
+  document.addEventListener('touchend', () => audio && wake());
+
   // ---- Play ----
+  // Only ever run from a real tap, click or key press: that is what lets the page make sound.
+  function unwrap() {
+    if (state !== 'wrapped') return;
+    wake(); state = 'opening'; since = 0;
+    const at = audio.currentTime + 0.06;
+    [0, 4, 7, 12].forEach((n, i) => bell(n, at + i * 0.11, 0.12));
+    for (const t of [0.5, 0.72, 0.94]) sleigh(at + t, 0.07);
+    bell(16, at + 1.5, 0.1); bell(12, at + 1.5, 0.08);
+    document.body.classList.replace('wrapped', 'opening'); stage.setAttribute('aria-label', 'Take the break shot');
+  }
+
   function shoot(angle, power) {
     if (state !== 'aim') return;
     wake(); state = 'break'; since = 0; drag = null;
@@ -253,7 +295,6 @@
     cue.vx = Math.sin(angle) * v; cue.vy = -Math.cos(angle) * v;
     tone(240, 0.25, 0.09, 'triangle');
     navigator.vibrate?.(20);
-    if (needsTap && !heard) $('.hear')?.removeAttribute('hidden');
     document.body.classList.add('shot'); stage.removeAttribute('role'); stage.removeAttribute('tabindex');
   }
 
@@ -264,7 +305,7 @@
       b.x += b.vx * dt; b.y += b.vy * dt; b.a += (b.vx / r) * dt * 0.6;
       const v = Math.hypot(b.vx, b.vy), k = v ? Math.max(0, v - (v * 0.55 + 60) * dt) / v : 0;
       b.vx *= k; b.vy *= k;
-      if (pockets.some((p) => Math.hypot(p.x - b.x, p.y - b.y) < r * 1.62)) { b.gone = true; if (audio?.state === 'running') tone(110, 0.16, 0.16); continue; }
+      if (pockets.some((p) => Math.hypot(p.x - b.x, p.y - b.y) < r * 1.62)) { b.gone = true; tone(110, 0.16, 0.16); continue; }
       const lo = rail + r, hx = W - rail - r, hy = H - rail - r;
       if (b.x < lo) { b.x = lo; b.vx = Math.abs(b.vx) * 0.8; } else if (b.x > hx) { b.x = hx; b.vx = -Math.abs(b.vx) * 0.8; }
       if (b.y < lo) { b.y = lo; b.vy = Math.abs(b.vy) * 0.8; } else if (b.y > hy) { b.y = hy; b.vy = -Math.abs(b.vy) * 0.8; }
@@ -303,7 +344,7 @@
   function straightToMessage() {
     hangUp(); queue = [];
     balls.forEach((b) => { b.land = 0; b.lit = true; });
-    tableA = 0; frameA = 0; cue.s = 0; state = 'done';
+    tableA = 0; frameA = 0; cue.s = 0; state = 'done'; document.body.classList.remove('wrapped');
     document.body.classList.add('shot'); open(false);
     requestAnimationFrame(draw);
   }
@@ -321,9 +362,13 @@
 
   function draw(now = 0) {
     ctx.setTransform(D, 0, 0, D, 0, 0); ctx.clearRect(0, 0, W, H);
-    if (tableA > 0) { ctx.globalAlpha = tableA; ctx.drawImage(table.art, 0, 0, W, H); ctx.globalAlpha = 1; }
+    if (tableA > 0) {
+      ctx.globalAlpha = tableA; ctx.drawImage(table.art, 0, 0, W, H);
+      if (state !== 'wrapped' && state !== 'opening') drawStar(ctx, W / 2, table.star, r * 1.55);
+      ctx.globalAlpha = 1;
+    }
 
-    if (state === 'aim') {
+    if (early()) {
       const idle = touched ? 0 : (1 - Math.cos(now / 520)) * 0.5;
       const a = drag ? drag.a : 0, pull = r * (1.5 + (drag ? drag.p * 5 : idle * 1.6));
       ctx.save(); ctx.translate(cue.x, cue.y); ctx.rotate(a);
@@ -368,6 +413,8 @@
       put(cue, cue.x, cue.y, r * cue.s);
     }
 
+    if (state === 'wrapped' || state === 'opening') drawWrapping(now);
+
     if (!still) {
       ctx.fillStyle = '#fff';
       for (const f of flakes) {
@@ -384,7 +431,8 @@
     const dt = Math.min(0.033, (now - last) / 1000 || 0); last = now;
     if (state === 'done' && scrollY > H) return;
     since = state === 'hang' || state === 'done' ? (now - hungAt) / 1000 : since + dt;
-    if (state !== 'aim' || drag) frameA = Math.max(0, frameA - dt * 3.2);
+    if (state === 'opening' && since > OPENING) { state = 'aim'; document.body.classList.remove('opening'); }
+    if (!early() || drag) frameA = Math.max(0, frameA - dt * 3.2);
     else frameA = Math.min(1, frameA + dt * 4);
     if (state === 'break') {
       for (let i = 0; i < 10; i++) step(dt / 10);
@@ -396,7 +444,6 @@
       if (since > table.end) { open(true); state = 'done'; }
     }
     // the lights keep time with the rest of the song
-    if (state === 'done' && !heard && since > times.at(-1)) $('.hear')?.setAttribute('hidden', '');
     if (state === 'done') while (played < times.length && since >= times[played]) balls[played++ % 15].pop = 1;
     draw(now);
   }
@@ -409,6 +456,7 @@
     drag.a = Math.max(-0.3, Math.min(0.3, Math.atan2(-dx, Math.max(dy, 24))));
     drag.p = Math.min(1, Math.max(0, dy) / (H * 0.17)); drag.far = dy;
   };
+  stage.addEventListener('click', unwrap);
   stage.addEventListener('pointerdown', (e) => {
     if (state !== 'aim' || e.button) return;
     wake(); touched = true; drag = { x: e.clientX, y: e.clientY, a: 0, p: 0, far: 0 };
@@ -418,7 +466,7 @@
   stage.addEventListener('pointerup', () => { if (!drag) return; if (drag.far > 18) return shoot(drag.a, drag.p); drag = null; touched = false; if (++taps > 2) shoot(0, 0.7); });
   stage.addEventListener('pointercancel', () => { drag = null; });
   stage.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); shoot(0.05, 0.85); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (state === 'wrapped') unwrap(); else if (!e.repeat) shoot(0.05, 0.85); }
   });
   canvas.addEventListener('pointerdown', (e) => {
     if (state !== 'done') return;
@@ -427,7 +475,7 @@
   });
   let lastW = 0;
   addEventListener('resize', () => { // ignore the address bar sliding away
-    if (innerWidth === lastW && state !== 'aim') return;
+    if (innerWidth === lastW && !early()) return;
     lastW = innerWidth; layout(); if (still) draw();
   });
   const start = () => { lastW = innerWidth; layout(); if (still) straightToMessage(); else requestAnimationFrame(tick); };
