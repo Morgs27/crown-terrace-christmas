@@ -26,6 +26,8 @@ button,.btn{font:700 1rem/1.2 Archivo,system-ui,sans-serif;font-stretch:108%;min
 .prompt{position:absolute;left:0;right:0;top:var(--prompt,54%);text-align:center;pointer-events:none;padding:0 30px;transition:opacity .25s}
 .prompt svg{height:clamp(44px,8.2svh,76px);max-width:78vw;overflow:visible;filter:drop-shadow(0 2px 0 #04241a)}
 .prompt p{font-weight:600;margin-top:8px;text-shadow:0 1px 6px #04241a}
+[hidden]{display:none!important}
+.hear{position:fixed;z-index:5;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);white-space:nowrap;margin:0;padding:.6em 1.1em;border-radius:99px;background:#04241ae6;color:#fff;font-weight:600;pointer-events:none}
 .shot .prompt{opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
 main{position:relative;pointer-events:none;visibility:hidden;opacity:0;transform:translateY(26px);padding:calc(var(--hang,110px) + clamp(18px,4svh,48px)) max(22px,env(safe-area-inset-left)) 0;max-width:1060px;margin:auto}
 .open main{visibility:visible;opacity:1;transform:none;transition:opacity .9s,transform .9s cubic-bezier(.2,.7,.2,1)}
@@ -214,7 +216,8 @@ c83 -38 118 -89 118 -175 0 -30 -5 -58 -10 -61 -6 -4 -19 -24 -30 -44 -13 -27
 </g></svg>
   </section>
 </main>
+<p class="hear" role="status" hidden>Tap anywhere for sound</p>
 <script src="links.js"></script>
-<script src="game.js"></script>
+<script src="game.js?v=2"></script>
 </body>
 </html>

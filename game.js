@@ -172,11 +172,29 @@
   }
 
   // ---- Sound: a click for every collision, then a music box plays the whole song ----
-  let audio, lastClick = 0, songStart = 0, times = [];
+  let audio, lastClick = 0, songStart = 0, times = [], heard = false;
+  // iPhones and iPads only allow sound after a real tap. Pulling the white back doesn't count, so they chalk the cue first.
+  const needsTap = !still && !!window.CSS?.supports('-webkit-touch-callout', 'none');
   const wake = () => {
-    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (!audio) {
+      try { navigator.audioSession.type = 'playback'; } catch {} // or an iPhone on silent plays nothing
+      audio = new (window.AudioContext || window.webkitAudioContext)();
+      audio.addEventListener('statechange', firstSound);
+    }
     if (audio.state !== 'running') audio.resume();
   };
+  function firstSound() {
+    if (heard || audio.state !== 'running') return;
+    heard = true;
+    $('.hear')?.setAttribute('hidden', '');
+    if (state === 'hang' || state === 'done') songStart = audio.currentTime - (performance.now() - hungAt) / 1000; // join in, in time with the lights
+    else if (state === 'aim' && needsTap) { $('.prompt p').textContent = pull; for (const t of [0, 0.13, 0.26]) sleigh(audio.currentTime + t, 0.16); }
+  }
+  const pull = $('.prompt p').textContent;
+  if (needsTap) {
+    $('.prompt p').textContent = 'Tap to chalk your cue.';
+    document.addEventListener('touchend', wake);
+  }
   function tone(freq, vol, len, type = 'sine', at = audio?.currentTime) {
     if (!audio) return;
     const o = audio.createOscillator(), g = audio.createGain();
@@ -186,7 +204,7 @@
   }
   const click = (v) => {
     const now = performance.now();
-    if (now - lastClick < 12) return;
+    if (now - lastClick < 12 || audio?.state !== 'running') return;
     lastClick = now;
     tone(1900 + Math.random() * 500, Math.min(0.22, v / 5000), 0.045, 'triangle');
   };
@@ -235,6 +253,7 @@
     cue.vx = Math.sin(angle) * v; cue.vy = -Math.cos(angle) * v;
     tone(240, 0.25, 0.09, 'triangle');
     navigator.vibrate?.(20);
+    if (needsTap && !heard) $('.hear')?.removeAttribute('hidden');
     document.body.classList.add('shot'); stage.removeAttribute('role'); stage.removeAttribute('tabindex');
   }
 
@@ -245,7 +264,7 @@
       b.x += b.vx * dt; b.y += b.vy * dt; b.a += (b.vx / r) * dt * 0.6;
       const v = Math.hypot(b.vx, b.vy), k = v ? Math.max(0, v - (v * 0.55 + 60) * dt) / v : 0;
       b.vx *= k; b.vy *= k;
-      if (pockets.some((p) => Math.hypot(p.x - b.x, p.y - b.y) < r * 1.62)) { b.gone = true; tone(110, 0.16, 0.16); continue; }
+      if (pockets.some((p) => Math.hypot(p.x - b.x, p.y - b.y) < r * 1.62)) { b.gone = true; if (audio?.state === 'running') tone(110, 0.16, 0.16); continue; }
       const lo = rail + r, hx = W - rail - r, hy = H - rail - r;
       if (b.x < lo) { b.x = lo; b.vx = Math.abs(b.vx) * 0.8; } else if (b.x > hx) { b.x = hx; b.vx = -Math.abs(b.vx) * 0.8; }
       if (b.y < lo) { b.y = lo; b.vy = Math.abs(b.vy) * 0.8; } else if (b.y > hy) { b.y = hy; b.vy = -Math.abs(b.vy) * 0.8; }
@@ -377,6 +396,7 @@
       if (since > table.end) { open(true); state = 'done'; }
     }
     // the lights keep time with the rest of the song
+    if (state === 'done' && !heard && since > times.at(-1)) $('.hear')?.setAttribute('hidden', '');
     if (state === 'done') while (played < times.length && since >= times[played]) balls[played++ % 15].pop = 1;
     draw(now);
   }
